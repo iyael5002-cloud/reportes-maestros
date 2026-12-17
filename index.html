@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reportes Escolares</title>
+  <!-- Librerías ligeras por CDN -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --primary: #1e40af;
+      --primary-hover: #1d4ed8;
+      --danger: #dc2626;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding-bottom: 76px; }
+    header {
+      background: var(--primary); color: white; padding: 14px 16px;
+      font-weight: 600; font-size: 1.1rem; text-align: center;
+      position: sticky; top: 0; z-index: 10;
+    }
+    main { max-width: 600px; margin: 0 auto; padding: 14px; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px; margin-bottom: 12px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 8px 0 4px; font-weight: 500; }
+    input, select, textarea {
+      width: 100%; padding: 10px; border: 1px solid var(--border);
+      border-radius: 8px; font-size: 0.95rem; background: #fff;
+    }
+    textarea { resize: vertical; min-height: 70px; }
+    button {
+      width: 100%; padding: 11px; border: none; border-radius: 8px;
+      background: var(--primary); color: white; font-size: 0.95rem;
+      font-weight: 600; cursor: pointer; margin-top: 10px;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.secondary { background: #e5e7eb; color: var(--text); }
+    button.danger { background: var(--danger); }
+    button.small { width: auto; padding: 6px 10px; font-size: 0.82rem; margin: 0; }
+    #reader { width: 100%; border-radius: 8px; overflow: hidden; margin-top: 8px; }
+    .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .item {
+      border-bottom: 1px solid var(--border); padding: 10px 0;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .item:last-child { border-bottom: none; }
+    .item-info { flex: 1; min-width: 0; }
+    .item-title { font-weight: 600; font-size: 0.95rem; }
+    .item-sub { font-size: 0.8rem; color: var(--muted); }
+    .actions { display: flex; gap: 6px; }
+    nav {
+      position: fixed; bottom: 0; left: 0; right: 0; background: #fff;
+      border-top: 1px solid var(--border); display: flex; height: 64px; z-index: 20;
+    }
+    nav button {
+      flex: 1; margin: 0; border-radius: 0; background: transparent;
+      color: var(--muted); font-size: 0.8rem; font-weight: 500;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    }
+    nav button.active { color: var(--primary); font-weight: 700; border-top: 2px solid var(--primary); }
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55);
+      align-items: center; justify-content: center; z-index: 50; padding: 16px;
+    }
+    .modal.open { display: flex; }
+    .modal-content {
+      background: #fff; padding: 20px; border-radius: 12px;
+      text-align: center; max-width: 320px; width: 100%;
+    }
+    #qrContainer { display: flex; justify-content: center; margin: 14px 0; }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+  </style>
+</head>
+<body>
+
+<header>Reportes de Maestros</header>
+
+<main>
+  <!-- PESTAÑA 1: ESCANEAR Y REPORTAR -->
+  <section id="tab-reporte" class="tab active">
+    <div class="card">
+      <div class="row">
+        <strong>1. Escanear QR del maestro</strong>
+        <button id="btn-scan" class="small" onclick="toggleScanner()">Abrir cámara</button>
+      </div>
+      <div id="reader"></div>
+      <label for="select-maestro">O seleccionar manualmente:</label>
+      <select id="select-maestro" onchange="seleccionarMaestro(this.value)">
+        <option value="">-- Elegir maestro --</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <strong>2. Datos del reporte</strong>
+      <label>ID</label>
+      <input type="text" id="rep-id" readonly placeholder="Se llena al escanear" />
+      <label>Nombre completo</label>
+      <input type="text" id="rep-nombre" readonly placeholder="Nombre del maestro" />
+      <label>Materia / Área</label>
+      <input type="text" id="rep-materia" readonly placeholder="Materia" />
+      <label>Turno</label>
+      <input type="text" id="rep-turno" readonly placeholder="Matutino / Vespertino" />
+
+      <label for="rep-tipo">Tipo de reporte</label>
+      <select id="rep-tipo" onchange="toggleOtro()">
+        <option value="Inasistencia">Inasistencia</option>
+        <option value="Retardo">Retardo</option>
+        <option value="Falta sin aviso">Falta sin aviso</option>
+        <option value="Permiso">Permiso</option>
+        <option value="Salida anticipada">Salida anticipada</option>
+        <option value="Otro">Otro (personalizado)</option>
+      </select>
+
+      <div id="wrap-otro" style="display:none;">
+        <label for="rep-otro">Especifica el reporte</label>
+        <input type="text" id="rep-otro" placeholder="Ej. Incidencia en grupo..." />
+      </div>
+
+      <label for="rep-notas">Observaciones (opcional)</label>
+      <textarea id="rep-notas" placeholder="Detalles adicionales..."></textarea>
+
+      <button onclick="generarReportePDF()">Generar y Descargar PDF</button>
+    </div>
+  </section>
+
+  <!-- PESTAÑA 2: MAESTROS -->
+  <section id="tab-maestros" class="tab">
+    <div class="card">
+      <strong id="form-title">Agregar maestro</strong>
+      <input type="hidden" id="edit-index" value="-1" />
+      <label>ID único (se guarda en el QR)</label>
+      <input type="text" id="m-id" placeholder="Ej. M-001" />
+      <label>Nombre completo</label>
+      <input type="text" id="m-nombre" placeholder="Ej. Juan Pérez López" />
+      <label>Materia / Área</label>
+      <input type="text" id="m-materia" placeholder="Ej. Matemáticas" />
+      <label>Turno</label>
+      <select id="m-turno">
+        <option value="Matutino">Matutino</option>
+        <option value="Vespertino">Vespertino</option>
+        <option value="Ambos">Ambos</option>
+      </select>
+      <div class="row" style="margin-top:10px;">
+        <button onclick="guardarMaestro()" style="flex:1; margin:0;">Guardar</button>
+        <button class="secondary" onclick="limpiarFormMaestro()" style="flex:1; margin:0;">Cancelar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>Importar desde Excel / CSV</strong>
+      <p class="hint">Columnas esperadas: <b>ID</b>, <b>Nombre</b>, <b>Materia</b>, <b>Turno</b></p>
+      <input type="file" id="excel-input" accept=".xlsx,.xls,.csv" onchange="importarExcel(event)" />
+    </div>
+
+    <div class="card">
+      <strong>Lista de maestros (<span id="count-maestros">0</span>)</strong>
+      <div id="lista-maestros"></div>
+    </div>
+  </section>
+
+  <!-- PESTAÑA 3: HISTORIAL -->
+  <section id="tab-historial" class="tab">
+    <div class="card">
+      <div class="row">
+        <strong>Historial (<span id="count-historial">0</span>)</strong>
+        <button class="small danger" onclick="borrarHistorial()">Vaciar</button>
+      </div>
+      <div id="lista-historial"></div>
+    </div>
+  </section>
+</main>
+
+<!-- MODAL PARA MOSTRAR QR -->
+<div id="qr-modal" class="modal" onclick="cerrarQR(event)">
+  <div class="modal-content" onclick="event.stopPropagation()">
+    <strong id="qr-nombre"></strong>
+    <div class="hint" id="qr-id-label"></div>
+    <div id="qrContainer"></div>
+    <button onclick="descargarQR()">Descargar imagen QR</button>
+    <button class="secondary" onclick="cerrarQR()">Cerrar</button>
+  </div>
+</div>
+
+<!-- BARRA INFERIOR -->
+<nav>
+  <button class="active" onclick="cambiarTab('reporte', this)">📷 Reporte</button>
+  <button onclick="cambiarTab('maestros', this)">👥 Maestros</button>
+  <button onclick="cambiarTab('historial', this)">📄 Historial</button>
+</nav>
+
+<script>
+  // --- DATOS LOCALES ---
+  const KEY_MAESTROS = 'escuela_maestros_v1';
+  const KEY_HISTORIAL = 'escuela_historial_v1';
+
+  let maestros = JSON.parse(localStorage.getItem(KEY_MAESTROS) || '[]');
+  let historial = JSON.parse(localStorage.getItem(KEY_HISTORIAL) || '[]');
+
+  // Datos de ejemplo si está vacío
+  if (maestros.length === 0) {
+    maestros = [
+      { id: 'M-001', nombre: 'Ejemplo Maestro', materia: 'Matemáticas', turno: 'Matutino' }
+    ];
+    guardarDatos();
+  }
+
+  function guardarDatos() {
+    localStorage.setItem(KEY_MAESTROS, JSON.stringify(maestros));
+    localStorage.setItem(KEY_HISTORIAL, JSON.stringify(historial));
+  }
+
+  // --- NAVEGACIÓN ---
+  function cambiarTab(tab, btn) {
+    document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
+    document.getElementById('tab-' + tab).classList.add('active');
+    btn.classList.add('active');
+    if (tab !== 'reporte' && html5QrCode && scannerActive) {
+      detenerScanner();
+    }
+    renderTodo();
+  }
+
+  // --- ESCÁNER QR ---
+  let html5QrCode = null;
+  let scannerActive = false;
+
+  function toggleScanner() {
+    if (scannerActive) {
+      detenerScanner();
+    } else {
+      iniciarScanner();
+    }
+  }
+
+  function iniciarScanner() {
+    if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+    const btn = document.getElementById('btn-scan');
+    btn.textContent = 'Detener cámara';
+    scannerActive = true;
+
+    html5QrCode.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 220, height: 220 } },
+      (decodedText) => {
+        const codigo = decodedText.trim();
+        const encontrado = maestros.find(m => m.id.toLowerCase() === codigo.toLowerCase());
+        if (encontrado) {
+          llenarReporte(encontrado);
+          document.getElementById('select-maestro').value = encontrado.id;
+          detenerScanner();
+          alert(`Maestro encontrado: ${encontrado.nombre}`);
+        } else {
+          alert(`No se encontró ningún maestro con ID: ${codigo}`);
+        }
+      },
+      () => {}
+    ).catch(err => {
+      alert('No se pudo abrir la cámara. Asegúrate de abrir la app por HTTPS y dar permisos.');
+      scannerActive = false;
+      btn.textContent = 'Abrir cámara';
+    });
+  }
+
+  function detenerScanner() {
+    if (html5QrCode && scannerActive) {
+      html5QrCode.stop().then(() => {
+        scannerActive = false;
+        document.getElementById('btn-scan').textContent = 'Abrir cámara';
+        document.getElementById('reader').innerHTML = '';
+      }).catch(() => {});
+    }
+  }
+
+  // --- FORMULARIO REPORTE ---
+  function seleccionarMaestro(id) {
+    const m = maestros.find(x => x.id === id);
+    if (m) llenarReporte(m);
+  }
+
+  function llenarReporte(m) {
+    document.getElementById('rep-id').value = m.id;
+    document.getElementById('rep-nombre').value = m.nombre;
+    document.getElementById('rep-materia').value = m.materia;
+    document.getElementById('rep-turno').value = m.turno;
+  }
+
+  function toggleOtro() {
+    const tipo = document.getElementById('rep-tipo').value;
+    document.getElementById('wrap-otro').style.display = tipo === 'Otro' ? 'block' : 'none';
+  }
+
+  // --- GENERAR PDF ---
+  function crearPDF(registro) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+
+    // Encabezado limpio (fondo blanco, ideal para imprimir)
+    doc.setFontSize(16);
+    doc.setFont(undefined, 'bold');
+    doc.text('REPORTE DE INCIDENCIA DOCENTE', 108, 22, { align: 'center' });
+
+    doc.setLineWidth(0.5);
+    doc.line(20, 28, 196, 28);
+
+    doc.setFontSize(11);
+    doc.setFont(undefined, 'normal');
+    let y = 42;
+
+    const campos = [
+      ['Fecha y hora:', registro.fecha],
+      ['ID del maestro:', registro.id],
+      ['Nombre completo:', registro.nombre],
+      ['Materia / Área:', registro.materia],
+      ['Turno:', registro.turno],
+      ['Tipo de reporte:', registro.tipo],
+    ];
+
+    campos.forEach(([label, val]) => {
+      doc.setFont(undefined, 'bold');
+      doc.text(label, 22, y);
+      doc.setFont(undefined, 'normal');
+      doc.text(String(val || '-'), 65, y);
+      y += 10;
+    });
+
+    y += 4;
+    doc.setFont(undefined, 'bold');
+    doc.text('Observaciones:', 22, y);
+    y += 7;
+    doc.setFont(undefined, 'normal');
+    const notas = doc.splitTextToSize(registro.notas || 'Sin observaciones adicionales.', 170);
+    doc.text(notas, 22, y);
+
+    // Espacio para firmas
+    doc.line(30, 225, 95, 225);
+    doc.text('Firma del Docente', 62.5, 232, { align: 'center' });
+
+    doc.line(120, 225, 185, 225);
+    doc.text('Dirección / Control', 152.5, 232, { align: 'center' });
+
+    const nombreArchivo = `Reporte_${registro.id}_${Date.now()}.pdf`;
+    doc.save(nombreArchivo);
+  }
+
+  function generarReportePDF() {
+    const id = document.getElementById('rep-id').value;
+    if (!id) {
+      alert('Primero escanea o selecciona un maestro.');
+      return;
+    }
+    let tipo = document.getElementById('rep-tipo').value;
+    if (tipo === 'Otro') {
+      const otro = document.getElementById('rep-otro').value.trim();
+      if (!otro) { alert('Escribe el motivo del reporte personalizado.'); return; }
+      tipo = otro;
+    }
+
+    const registro = {
+      id,
+      nombre: document.getElementById('rep-nombre').value,
+      materia: document.getElementById('rep-materia').value,
+      turno: document.getElementById('rep-turno').value,
+      tipo,
+      notas: document.getElementById('rep-notas').value.trim(),
+      fecha: new Date().toLocaleString('es-MX')
+    };
+
+    historial.unshift(registro);
+    guardarDatos();
+    crearPDF(registro);
+
+    document.getElementById('rep-notas').value = '';
+    document.getElementById('rep-otro').value = '';
+    renderHistorial();
+  }
+
+  // --- CRUD MAESTROS ---
+  function guardarMaestro() {
+    const id = document.getElementById('m-id').value.trim();
+    const nombre = document.getElementById('m-nombre').value.trim();
+    const materia = document.getElementById('m-materia').value.trim();
+    const turno = document.getElementById('m-turno').value;
+    const idx = parseInt(document.getElementById('edit-index').value, 10);
+
+    if (!id || !nombre) {
+      alert('ID y Nombre son obligatorios.');
+      return;
+    }
+
+    const obj = { id, nombre, materia, turno };
+    if (idx >= 0) {
+      maestros[idx] = obj;
+    } else {
+      if (maestros.some(m => m.id.toLowerCase() === id.toLowerCase())) {
+        alert('Ya existe un maestro con ese ID.');
+        return;
+      }
+      maestros.push(obj);
+    }
+    guardarDatos();
+    limpiarFormMaestro();
+    renderTodo();
+  }
+
+  function editarMaestro(i) {
+    const m = maestros[i];
+    document.getElementById('form-title').textContent = 'Editar maestro';
+    document.getElementById('edit-index').value = i;
+    document.getElementById('m-id').value = m.id;
+    document.getElementById('m-nombre').value = m.nombre;
+    document.getElementById('m-materia').value = m.materia;
+    document.getElementById('m-turno').value = m.turno;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function eliminarMaestro(i) {
+    if (confirm(`¿Eliminar a ${maestros[i].nombre}?`)) {
+      maestros.splice(i, 1);
+      guardarDatos();
+      renderTodo();
+    }
+  }
+
+  function limpiarFormMaestro() {
+    document.getElementById('form-title').textContent = 'Agregar maestro';
+    document.getElementById('edit-index').value = -1;
+    document.getElementById('m-id').value = '';
+    document.getElementById('m-nombre').value = '';
+    document.getElementById('m-materia').value = '';
+    document.getElementById('m-turno').value = 'Matutino';
+  }
+
+  // --- IMPORTAR EXCEL ---
+  function importarExcel(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(evt) {
+      const data = new Uint8Array(evt.target.result);
+      const wb = XLSX.read(data, { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet);
+      let agregados = 0;
+      rows.forEach(r => {
+        const id = String(r.ID || r.id || '').trim();
+        const nombre = String(r.Nombre || r.nombre || '').trim();
+        const materia = String(r.Materia || r.materia || '').trim();
+        const turno = String(r.Turno || r.turno || 'Matutino').trim();
+        if (id && nombre && !maestros.some(m => m.id.toLowerCase() === id.toLowerCase())) {
+          maestros.push({ id, nombre, materia, turno });
+          agregados++;
+        }
+      });
+      guardarDatos();
+      renderTodo();
+      alert(`Se importaron ${agregados} maestro(s).`);
+      e.target.value = '';
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  // --- GENERAR QR INDIVIDUAL ---
+  let qrActualNombre = '';
+  function verQR(i) {
+    const m = maestros[i];
+    qrActualNombre = `QR_${m.id}`;
+    document.getElementById('qr-nombre').textContent = m.nombre;
+    document.getElementById('qr-id-label').textContent = `ID: ${m.id}`;
+    const container = document.getElementById('qrContainer');
+    container.innerHTML = '';
+    new QRCode(container, { text: m.id, width: 200, height: 200 });
+    document.getElementById('qr-modal').classList.add('open');
+  }
+
+  function cerrarQR() {
+    document.getElementById('qr-modal').classList.remove('open');
+  }
+
+  function descargarQR() {
+    const img = document.querySelector('#qrContainer img') || document.querySelector('#qrContainer canvas');
+    if (!img) return;
+    const url = img.tagName === 'IMG' ? img.src : img.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = qrActualNombre + '.png';
+    a.click();
+  }
+
+  // --- RENDERIZADO ---
+  function renderTodo() {
+    const sel = document.getElementById('select-maestro');
+    const valActual = sel.value;
+    sel.innerHTML = '<option value="">-- Elegir maestro --</option>' +
+      maestros.map(m => `<option value="${m.id}">${m.nombre} (${m.id})</option>`).join('');
+    sel.value = valActual;
+
+    document.getElementById('count-maestros').textContent = maestros.length;
+    const listM = document.getElementById('lista-maestros');
+    listM.innerHTML = maestros.length ? maestros.map((m, i) => `
+      <div class="item">
+        <div class="item-info">
+          <div class="item-title">${m.nombre}</div>
+          <div class="item-sub">${m.id} • ${m.materia || 'Sin materia'} • ${m.turno}</div>
+        </div>
+        <div class="actions">
+          <button class="small secondary" onclick="verQR(${i})">QR</button>
+          <button class="small secondary" onclick="editarMaestro(${i})">Editar</button>
+          <button class="small danger" onclick="eliminarMaestro(${i})">✕</button>
+        </div>
+      </div>
+    `).join('') : '<p class="hint">No hay maestros registrados.</p>';
+
+    renderHistorial();
+  }
+
+  function renderHistorial() {
+    document.getElementById('count-historial').textContent = historial.length;
+    const listH = document.getElementById('lista-historial');
+    listH.innerHTML = historial.length ? historial.map((h, i) => `
+      <div class="item">
+        <div class="item-info">
+          <div class="item-title">${h.nombre} — ${h.tipo}</div>
+          <div class="item-sub">${h.fecha} • ${h.id}</div>
+        </div>
+        <div class="actions">
+          <button class="small secondary" onclick='crearPDF(historial[${i}])'>PDF</button
